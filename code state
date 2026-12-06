@@ -1453,3 +1453,56 @@ function [X,Y,P,U,V] = read_last_zone(fname)
     P = reshape(A(:,3), imax, jmax);   U = reshape(A(:,4), imax, jmax);
     V = reshape(A(:,5), imax, jmax);
 end
+
+% run_c4_study.m -- effect of the 4th-order artificial viscosity constant C(4)
+% MMS case: Re = 10, 33x33, imms = 1.  Plots the discretization error in pressure
+% along a grid line just below the top wall (0 < x < 0.01 m), like the lecture slide.
+% Requires the cavity_solver edits (see the note that came with this script).
+clear; close all; clc
+
+C4s  = [0 1/128 1/32 1/16];       % project range is 1/128 to 1/16; 0 = no damping
+npts = 33;
+Re   = 10;
+kappa = 0.1;
+
+for k = 1:numel(C4s)
+    tag = sprintf('C4_%d', k);
+    fprintf('\n===== C4 = %g =====\n', C4s(k));
+    cavity_solver(npts, kappa, C4s(k), Re, 1, tag);   % imms = 1 (MMS)
+end
+
+%% Plot DE of pressure vs x at y = y(jmax-1)  (near, but not at, the top wall)
+figure; hold on
+mk = {'-s','-o','-^','-d'};
+for k = 1:numel(C4s)
+    [A, imax, jmax] = read_last_zone_all(sprintf('cavity_C4_%d.dat', k));
+    x  = reshape(A(:,1),  imax, jmax);
+    DE = reshape(A(:,9),  imax, jmax);        % column 9 = DE-p  (p - p_exact)
+    j  = jmax - 1;                            % first line below the lid
+    sel = x(:,j) <= 0.01;
+    plot(x(sel,j), DE(sel,j), mk{k}, 'LineWidth', 1.2, 'MarkerSize', 6, ...
+        'DisplayName', sprintf('C^{(4)} = %.4f', C4s(k)));
+end
+xlabel('x (m)'); ylabel('DE in pressure (N/m^2)'); grid on; legend('Location','best')
+title(sprintf('MMS, Re = %g, %dx%d, y = %.4f m', Re, npts, npts, 0.05*(npts-2)/(npts-1)))
+exportgraphics(gcf, 'C4_pressure_DE.png', 'Resolution', 300);
+
+%% Also report global pressure error norms from DE_norms.dat (one line per run)
+% (columns: imax jmax | L1 p u v | L2 p u v | Linf p u v). The last 4 lines
+% correspond to the 4 runs above, in order.
+if isfile('DE_norms.dat')
+    D = readmatrix('DE_norms.dat');  D = D(end-numel(C4s)+1:end, :);
+    T = table(C4s.', D(:,3), D(:,6), D(:,9), ...
+        'VariableNames', {'C4','L1_p','L2_p','Linf_p'});
+    disp(T)
+end
+
+%% local function: read the last zone of cavity.dat-style file, all columns
+function [A, imax, jmax] = read_last_zone_all(fname)
+lines = readlines(fname);
+iz  = find(startsWith(strtrim(lines),'zone'), 1, 'last');
+tok = sscanf(lines(iz+1), 'I= %d J= %d');
+imax = tok(1);  jmax = tok(2);  n = imax*jmax;
+v = sscanf(strjoin(lines(iz+3 : iz+2+n), ' '), '%f', [Inf 1]);
+A = reshape(v, numel(v)/n, n).';
+end
