@@ -1440,3 +1440,103 @@ for k = 1:numel(kappas)
     if isempty(i8), fprintf('%-8g not reached\n', kappas(k));
     else,           fprintf('%-8g %d\n', kappas(k), H(i8,1)); end
 end
+
+clear; close all; clc
+
+%%
+files = {'cavity_cav129.dat', 'cavity_cav65.dat', 'cavity_cav33.dat'};  
+Fs    = 1.25;    
+r     = 2;       
+tol   = 1e-6;    
+
+%% centerline
+for m = 1:3
+    [X, Y, ~, U, ~, ncol] = read_last_zone(files{m});
+    if ncol == 11, error('%s is an MMS file (imms = 1). Use cavity runs.', files{m}); end
+    N(m) = size(X,1);
+    imid = (N(m)+1)/2;                        
+    uc{m} = U(imid, :).';                     
+    yc{m} = Y(1, :).';
+end
+assert(N(1)-1 == r*(N(2)-1) && N(2)-1 == r*(N(3)-1), ...
+       'Meshes are not nested with ratio %g (N = %d, %d, %d)', r, N);
+
+%% sample
+f1 = uc{1}(1:r^2:end); % fine
+f2 = uc{2}(1:r:end);   % medium   
+f3 = uc{3};            % coarse
+y  = yc{3};
+assert(max(abs(yc{1}(1:r^2:end) - y)) < 1e-12, 'Node locations do not line up.');
+
+%% main
+e21 = f2 - f1;   e32 = f3 - f2;
+ok  = abs(e21) > tol & abs(e32) > tol & (e32 ./ e21) > 0;
+
+p = nan(size(f1));
+p(ok) = log(e32(ok) ./ e21(ok)) / log(r);
+
+
+p_glob = log(norm(e32(ok)) / norm(e21(ok))) / log(r);
+p_use  = p_glob;
+% p_use = 2;   
+
+f_ext = f1 + e21 ./ (r^p_use - 1) * (-1);
+err1  = f1 - f_ext;
+gci   = Fs * abs(e21) ./ (r^p_use - 1);
+gci(~ok & abs(e21) <= tol) = 0;
+
+%% 
+fprintf('Meshes (fine->coarse): %dx%d, %dx%d, %dx%d\n', N(1),N(1),N(2),N(2),N(3),N(3));
+fprintf('Points used for order: %d of %d\n', nnz(ok), numel(ok));
+fprintf('Global observed order (norm-based): %.3f\n', p_glob);
+fprintf('Median local observed order       : %.3f\n', median(p(ok),'omitnan'));
+fprintf('Max  |GCI| on fine mesh           : %.3e m/s (%.2f%% of U_lid)\n', max(gci), 100*max(gci));
+fprintf('Mean |GCI| on fine mesh           : %.3e m/s\n', mean(gci));
+fprintf('Max  |f1 - f_ext|                 : %.3e m/s\n', max(abs(err1)));
+
+%% plop
+L = max(y);
+figure('Position',[100 100 950 480])
+subplot(1,2,1); hold on
+plot(f3, y/L, 'g-',  'LineWidth', 1.0, 'DisplayName', sprintf('%dx%d', N(3),N(3)));
+plot(f2, y/L, 'b-',  'LineWidth', 1.0, 'DisplayName', sprintf('%dx%d', N(2),N(2)));
+plot(f1, y/L, 'r-',  'LineWidth', 1.0, 'DisplayName', sprintf('%dx%d', N(1),N(1)));
+plot(f_ext, y/L, 'y--', 'LineWidth', 1.5, 'DisplayName', 'Richardson extrapolated');
+xlabel('u / U_{lid}'); ylabel('y / L'); grid on; legend('Location','northwest')
+title('u on x = L/2, Re = 100')
+
+subplot(1,2,2)
+plot(f_ext, y/L, 'y--', 'LineWidth', 1.2); hold on
+fill([f_ext-gci; flipud(f_ext+gci)], [y/L; flipud(y/L)], [0.8 0.2 0.2], ...
+     'FaceAlpha', 0.35, 'EdgeColor', 'none');
+xlabel('u / U_{lid}'); ylabel('y / L'); grid on
+legend('f_{ext}','\pm GCI (fine mesh)','Location','northwest')
+title(sprintf('Uncertainty band (p = %.2f, F_s = %.2f)', p_use, Fs))
+exportgraphics(gcf, 'richardson_u_centerline.png', 'Resolution', 300);
+
+figure
+plot(p, y/L, 'o-'); hold on; xline(2,'y:'); xline(p_glob,'r--');
+xlabel('local observed order, p'); ylabel('y / L'); grid on
+legend('local p','formal p = 2','global p','Location','best')
+title('Observed order along the centerline')
+exportgraphics(gcf, 'richardson_order.png', 'Resolution', 300);
+
+%% report table
+T = table(y/L, f3, f2, f1, f_ext, gci, ...
+    'VariableNames', {'y_over_L','u_coarse','u_medium','u_fine','u_extrap','GCI'});
+writetable(T, 'richardson_table.csv');
+disp(T(1:max(1,floor(height(T)/12)):end, :))      % ~12 sample rows on screen
+
+%% local
+function [X,Y,P,U,V,ncol] = read_last_zone(fname)
+    lines = readlines(fname);
+    iz  = find(startsWith(strtrim(lines),'zone'), 1, 'last');
+    tok = sscanf(lines(iz+1), 'I= %d J= %d');
+    imax = tok(1);  jmax = tok(2);  n = imax*jmax;
+    A = sscanf(strjoin(lines(iz+3 : iz+2+n), ' '), '%f');
+    ncol = numel(A)/n;
+    A = reshape(A, ncol, n).';
+    X = reshape(A(:,1), imax, jmax);  Y = reshape(A(:,2), imax, jmax);
+    P = reshape(A(:,3), imax, jmax);  U = reshape(A(:,4), imax, jmax);
+    V = reshape(A(:,5), imax, jmax);
+end
