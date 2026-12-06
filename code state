@@ -1,9 +1,10 @@
 function [PrsMatrix, uvelMatrix, vvelMatrix] = cavity_solver(npts, kappaIn, C4In, ReIn, immsIn, tagIn)
-function [PrsMatrix, uvelMatrix, vvelMatrix] = cavity_solver(~)
+
 tic   %begin timer function
 %--- Variables for file handling ---
 %--- All files are globally accessible ---
 
+global runtag
 global fp1 % For output of iterative residual history
 global fp2 % For output of field data (solution)
 %   global fp3 % For writing the restart file
@@ -15,7 +16,7 @@ global imax jmax neq nmax
 global zero tenth sixth fifth fourth third half one two three four six
 global iterout imms isgs irstr ipgorder lim cfl Cx Cy toler rkappa Re pinf uinf rho rhoinv xmin xmax ymin ymax Cx2 Cy2 fsmall
 global rlength rmu vel2ref dx dy rpi phi0 phix phiy phixy apx apy apxy fsinx fsiny fsinxy
-global runtag
+
 
 %**Use these variables cautiously as these are globally accessible from all functions.**
 
@@ -28,8 +29,8 @@ global artviscy;  % Artificial viscosity in y-direction
 global ummsArray; % Array of umms values (funtion umms evaluated at all nodes)
 
 %************ Following are fixed parameters for array sizes *************
-imax = 129;   	% Number of points in the x-direction (use odd numbers only)
-jmax = 129;   	% Number of points in the y-direction (use odd numbers only)
+imax = 65;   	% Number of points in the x-direction (use odd numbers only)
+jmax = 65;   	% Number of points in the y-direction (use odd numbers only)
 neq = 3;       % Number of equation to be solved ( = 3: mass, x-mtm, y-mtm)
 %********************************************
 %***** All  variables declared here. **
@@ -54,19 +55,19 @@ three  = 3.0;
 four   = 4.0;
 six    = 6.0;
 
-%--------- User sets inputs here  --------
+%--------- Uaser sets inputs here  --------
 
 nmax = 100000;        % Maximum number of iterations
 iterout = 5000;       % Number of time steps between solution output
 imms = 0;             % Manufactured solution flag: = 1 for manuf. sol., = 0 otherwise
-isgs = 1;             % Symmetric Gauss-Seidel  flag: = 1 for SGS, = 0 for point Jacobi
+isgs = 0;             % Symmetric Gauss-Seidel  flag: = 1 for SGS, = 0 for point Jacobi
 irstr = 0;            % Restart flag: = 1 for restart (file 'restart.in', = 0 for initial run
 ipgorder = 0;         % Order of pressure gradient: 0 = 2nd, 1 = 3rd (not needed)
 lim = 1;              % variable to be used as the limiter sensor (= 1 for pressure)
 
-cfl  = .393;      % CFL number used to determine time step
-Cx = 0.01;     	% Parameter for 4th order artificial viscosity in x
-Cy = 0.01;      	% Parameter for 4th order artificial viscosity in y
+cfl  = .393  ;      % CFL number used to determine time step
+Cx = .01;     	% Parameter for 4th order artificial viscosity in x
+Cy = .01;      	% Parameter for 4th order artificial viscosity in y
 toler = 1.e-10; 	% Tolerance for iterative residual convergence
 rkappa = 0.1;   	% Time derivative preconditioning constant
 Re = 100.0;      	% Reynolds number = rho*Uinf*L/rmu
@@ -302,7 +303,9 @@ if isConverged == 1
 end
 
 % Calculate and Write Out Discretization Error Norms (will do this for MMS only)
-%[rL1norm, rL2norm, rLinfnorm] = Discretization_Error_Norms();
+if imms == 1
+    Discretization_Error_Norms();
+end
 
 % Output solution and restart file
 write_output(n, resinit, rtime);
@@ -317,6 +320,7 @@ uvelMatrix = u(:,:,2);
 vvelMatrix = u(:,:,3);
 toc  %end timer function
 end
+
 
 %**************************************************************************/
 %*      					All Other	Functions					      */
@@ -356,6 +360,7 @@ fprintf(fp1,'TITLE = "Cavity Iterative Residual History"\n');
 fprintf(fp1,'variables="Iteration""Time(s)""Res1""Res2""Res3"\n');
 
 fp2 = fopen(['./cavity' sfx '.dat'],'w');
+fprintf('Writing to: %s\n', fopen(fp2));
 fprintf(fp2,'TITLE = "Cavity Field Data"\n');
 if (imms==1)
     
@@ -1317,6 +1322,7 @@ function [rL1norm, rL2norm, rLinfnorm] = Discretization_Error_Norms()
 
 global imax jmax neq imms
 global u ummsArray
+rL1norm = zeros(neq,1);  rL2norm = zeros(neq,1);  rLinfnorm = zeros(neq,1);
 
 if imms==1
 
@@ -1343,7 +1349,7 @@ fclose(fp5);
 end
 
 
-end
+
 end
 
 
