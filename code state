@@ -1355,118 +1355,8 @@ end
 
 
 clear; close all; clc
-%% 
-[X, Y, P, U, V] = read_last_zone('cavity.dat');   
-x = X(:,1);  y = Y(1,:);                         
 
-% stream function from u = d(psi)/dy 
-psi = cumtrapz(y, U, 2);
-fprintf('max |psi| on lid = %.2e  (should be ~0)\n', max(abs(psi(:,end))));
-
-pmin = min(psi(:));  pmax = max(psi(:));
-lev  = unique([linspace(pmin,0,10), linspace(0,pmax,5)]);
-
-figure('Position',[100 100 650 600])
-v = -0.2:0.1:0.9;                                  
-contourf(X, Y, U, v, 'LineStyle','none'); hold on
-colormap(jet(numel(v)-1)); clim([-0.2 0.9]);
-cb = colorbar; cb.Label.String = 'u (m/s)';
-contour(X, Y, psi, lev, 'k', 'LineWidth', 0.7);
-axis equal tight
-xlabel('x (m)'); ylabel('y (m)');
-title(sprintf('Driven Cavity, Re = 100, %dx%d Node Mesh', size(X,1), size(X,2)));
-set(gca,'FontSize',12)
-exportgraphics(gcf,'u_streamlines.png','Resolution',300);
-
-% Pressure and v-velocity (project item 4)
-figure('Position',[100 100 1000 420])
-subplot(1,2,1); contourf(X,Y,P,15,'LineStyle','none'); axis equal tight; colorbar
-title('p (N/m^2)'); xlabel('x (m)'); ylabel('y (m)')
-subplot(1,2,2); contourf(X,Y,V,15,'LineStyle','none'); axis equal tight; colorbar
-title('v (m/s)');   xlabel('x (m)'); ylabel('y (m)')
-exportgraphics(gcf,'p_v_contours.png','Resolution',300);
-
-%% 
-H = readmatrix('history.dat','NumHeaderLines',2);  % n, time, res1, res2, res3
-figure
-semilogy(H(:,1), H(:,3:5), 'LineWidth', 1.2)
-xlabel('Iteration'); ylabel('Relative iterative residual')
-legend('Continuity','x-momentum','y-momentum'); grid on
-title('Iterative residual history')
-exportgraphics(gcf,'residuals.png','Resolution',300);
-
-
-%% 
-imid = (size(X,1)+1)/2;   jmid = (size(X,2)+1)/2;
-L = max(x);
-uc = U(imid,:);           
-vc = V(:,jmid); 
-
-figure
-subplot(1,2,1)
-plot(uc, y/L, 'b-', 'LineWidth',1.5); hold on
-%   B = readmatrix('ghia_u_re100.dat');  plot(B(:,2), B(:,1), 'ro')
-xlabel('u / U_{lid}'); ylabel('y / L'); grid on; title('u on x = L/2')
-subplot(1,2,2)
-plot(x/L, vc, 'b-', 'LineWidth',1.5); hold on
-%   B = readmatrix('ghia_v_re100.dat');  plot(B(:,1), B(:,2), 'ro')
-xlabel('x / L'); ylabel('v / U_{lid}'); grid on; title('v on y = L/2')
-exportgraphics(gcf,'centerlines.png','Resolution',300);
-
-%%
-%     columns: imax jmax | L1 p u v | L2 p u v | Linf p u v
-if isfile('DE_norms.dat')
-    D = readmatrix('DE_norms.dat');
-    [~,ia] = unique(D(:,1),'last');  D = D(ia,:);    
-    D = sortrows(D,1);
-    N = D(:,1);                      e
-    h = (N(end)-1) ./ (N-1);          
-    names = {'p','u','v'};
-   
-    figure
-    loglog(h, D(:,3:5),  '-o', 'LineWidth',1.2); hold on
-    loglog(h, D(:,9:11), '--s','LineWidth',1.2);
-    xlabel('h / h_{finest}'); ylabel('DE norm'); grid on
-    legend([strcat('L_1 ',names), strcat('L_\infty ',names)],'Location','southeast')
-    title('Discretization error norms (MMS, Re = 10)')
-    exportgraphics(gcf,'DE_norms.png','Resolution',300);
-
-    r   = (N(2:end)-1) ./ (N(1:end-1)-1);
-    pobs = log(D(1:end-1,3:11) ./ D(2:end,3:11)) ./ log(r);
-    figure
-    semilogx(sqrt(N(1:end-1).^2), pobs(:,1:3), '-o','LineWidth',1.2); hold on
-    semilogx(sqrt(N(1:end-1).^2), pobs(:,7:9), '--s','LineWidth',1.2);
-    yline(2,'k:'); ylim([0 4]); grid on
-    xlabel('sqrt(# nodes)'); ylabel('Observed order, p')
-    legend([strcat('L_1 ',names), strcat('L_\infty ',names)],'Location','best')
-    exportgraphics(gcf,'order_of_accuracy.png','Resolution',300);
-    disp(array2table(pobs,'VariableNames', ...
-        {'L1p','L1u','L1v','L2p','L2u','L2v','Linfp','Linfu','Linfv'}))
-end
-
-%% 
-function [X,Y,P,U,V] = read_last_zone(fname)
-    lines = readlines(fname);
-    iz = find(startsWith(strtrim(lines),'zone'), 1, 'last');
-    tok = sscanf(lines(iz+1), 'I= %d J= %d');
-    imax = tok(1);  jmax = tok(2);
-    n = imax*jmax;
-    block = lines(iz+3 : iz+2+n);                  
-    A = sscanf(strjoin(block,' '), '%f');
-    ncol = numel(A)/n;                             % 5 cavity or 11 MMS
-    A = reshape(A, ncol, n).';
-    X = reshape(A(:,1), imax, jmax);   Y = reshape(A(:,2), imax, jmax);
-    P = reshape(A(:,3), imax, jmax);   U = reshape(A(:,4), imax, jmax);
-    V = reshape(A(:,5), imax, jmax);
-end
-
-% run_c4_study.m -- effect of the 4th-order artificial viscosity constant C(4)
-% MMS case: Re = 10, 33x33, imms = 1.  Plots the discretization error in pressure
-% along a grid line just below the top wall (0 < x < 0.01 m), like the lecture slide.
-% Requires the cavity_solver edits (see the note that came with this script).
-clear; close all; clc
-
-C4s  = [0 1/128 1/32 1/16];       % project range is 1/128 to 1/16; 0 = no damping
+C4s  = [0 1/128 1/32 1/16];       
 npts = 33;
 Re   = 10;
 kappa = 0.1;
@@ -1474,28 +1364,26 @@ kappa = 0.1;
 for k = 1:numel(C4s)
     tag = sprintf('C4_%d', k);
     fprintf('\n===== C4 = %g =====\n', C4s(k));
-    cavity_solver(npts, kappa, C4s(k), Re, 1, tag);   % imms = 1 (MMS)
+    supermatlabcode(npts, kappa, C4s(k), Re, 1, tag);   % imms = 1 
 end
 
-%% Plot DE of pressure vs x at y = y(jmax-1)  (near, but not at, the top wall)
+%% plot DE of pressure
 figure; hold on
-mk = {'-s','-o','-^','-d'};
+mk = {'y','b','r','m'};
 for k = 1:numel(C4s)
     [A, imax, jmax] = read_last_zone_all(sprintf('cavity_C4_%d.dat', k));
     x  = reshape(A(:,1),  imax, jmax);
-    DE = reshape(A(:,9),  imax, jmax);        % column 9 = DE-p  (p - p_exact)
-    j  = jmax - 1;                            % first line below the lid
+    DE = reshape(A(:,9),  imax, jmax);       
+    j  = jmax - 1;                            
     sel = x(:,j) <= 0.01;
     plot(x(sel,j), DE(sel,j), mk{k}, 'LineWidth', 1.2, 'MarkerSize', 6, ...
-        'DisplayName', sprintf('C^{(4)} = %.4f', C4s(k)));
+         'DisplayName', sprintf('C^{(4)} = %.4f', C4s(k)));
 end
 xlabel('x (m)'); ylabel('DE in pressure (N/m^2)'); grid on; legend('Location','best')
 title(sprintf('MMS, Re = %g, %dx%d, y = %.4f m', Re, npts, npts, 0.05*(npts-2)/(npts-1)))
 exportgraphics(gcf, 'C4_pressure_DE.png', 'Resolution', 300);
 
-%% Also report global pressure error norms from DE_norms.dat (one line per run)
-% (columns: imax jmax | L1 p u v | L2 p u v | Linf p u v). The last 4 lines
-% correspond to the 4 runs above, in order.
+%% 
 if isfile('DE_norms.dat')
     D = readmatrix('DE_norms.dat');  D = D(end-numel(C4s)+1:end, :);
     T = table(C4s.', D(:,3), D(:,6), D(:,9), ...
@@ -1503,12 +1391,52 @@ if isfile('DE_norms.dat')
     disp(T)
 end
 
-%% local function: read the last zone of cavity.dat-style file, all columns
+%% local
 function [A, imax, jmax] = read_last_zone_all(fname)
-lines = readlines(fname);
-iz  = find(startsWith(strtrim(lines),'zone'), 1, 'last');
-tok = sscanf(lines(iz+1), 'I= %d J= %d');
-imax = tok(1);  jmax = tok(2);  n = imax*jmax;
-v = sscanf(strjoin(lines(iz+3 : iz+2+n), ' '), '%f', [Inf 1]);
-A = reshape(v, numel(v)/n, n).';
+    lines = readlines(fname);
+    iz  = find(startsWith(strtrim(lines),'zone'), 1, 'last');
+    tok = sscanf(lines(iz+1), 'I= %d J= %d');
+    imax = tok(1);  jmax = tok(2);  n = imax*jmax;
+    v = sscanf(strjoin(lines(iz+3 : iz+2+n), ' '), '%f');
+    A = reshape(v, numel(v)/n, n).';
+end
+
+clear; close all; clc
+
+kappas = [0.01 0.1 0.5 0.9];      
+npts   = 65;
+Re     = 100;
+C4     = 0.01;
+
+for k = 1:numel(kappas)
+    tag = sprintf('kappa%g', kappas(k));
+    fprintf('\n===== kappa = %g =====\n', kappas(k));
+    supermatlabcode(npts, kappas(k), C4, Re, 0, tag);   % imms = 0 
+end
+
+%% plot
+names = {'Continuity','x-momentum','y-momentum'};
+figure('Position',[100 100 1100 380])
+for e = 1:3
+    subplot(1,3,e); hold on
+    for k = 1:numel(kappas)
+        H = readmatrix(sprintf('history_kappa%g.dat', kappas(k)), 'NumHeaderLines', 2);
+        semilogy(H(:,1), H(:,2+e), 'LineWidth', 1.2, ...
+            'DisplayName', sprintf('\\kappa = %g', kappas(k)));
+    end
+    set(gca,'YScale','log'); grid on
+    xlabel('Iteration'); ylabel('Relative residual'); title(names{e})
+    if e == 1, legend('Location','northeast'); end
+end
+sgtitle(sprintf('Effect of \\kappa on iterative convergence (Re = %g, %dx%d)', Re, npts, npts))
+exportgraphics(gcf, 'kappa_residuals.png', 'Resolution', 300);
+
+%% table
+fprintf('\nkappa    iterations to 1e-8 (max of x- and y-momentum)\n');
+for k = 1:numel(kappas)
+    H = readmatrix(sprintf('history_kappa%g.dat', kappas(k)), 'NumHeaderLines', 2);
+    r = max(H(:,4:5), [], 2);
+    i8 = find(r < 1e-8, 1);
+    if isempty(i8), fprintf('%-8g not reached\n', kappas(k));
+    else,           fprintf('%-8g %d\n', kappas(k), H(i8,1)); end
 end
