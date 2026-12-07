@@ -29,8 +29,8 @@ global artviscy;  % Artificial viscosity in y-direction
 global ummsArray; % Array of umms values (funtion umms evaluated at all nodes)
 
 %************ Following are fixed parameters for array sizes *************
-imax = 65;   	% Number of points in the x-direction (use odd numbers only)
-jmax = 65;   	% Number of points in the y-direction (use odd numbers only)
+imax = 129;   	% Number of points in the x-direction (use odd numbers only)
+jmax = 129;   	% Number of points in the y-direction (use odd numbers only)
 neq = 3;       % Number of equation to be solved ( = 3: mass, x-mtm, y-mtm)
 %********************************************
 %***** All  variables declared here. **
@@ -359,7 +359,8 @@ fp1 = fopen(['./history' sfx '.dat'],'w');
 fprintf(fp1,'TITLE = "Cavity Iterative Residual History"\n');
 fprintf(fp1,'variables="Iteration""Time(s)""Res1""Res2""Res3"\n');
 
-fp2 = fopen(['./cavity' sfx '.dat'],'w');
+%fp2 = fopen(['./cavity' sfx '.dat'],'w');
+fp2 = fopen('./cavity_cav129.dat','w');
 fprintf('Writing to: %s\n', fopen(fp2));
 fprintf(fp2,'TITLE = "Cavity Field Data"\n');
 if (imms==1)
@@ -875,21 +876,17 @@ global u dt
 % !************ADD CODING HERE FOR INTRO CFD STUDENTS************ */
 % !************************************************************** */
 
-dtmin = 1.0e99;
-for j = 2:jmax-1
-    for i = 2:imax-1
-        uvel2      = ((u(i,j,2)).^2+(u(i,j,3).^2));
-        beta2      = max(uvel2,rkappa*vel2ref);
-        lambda_x   = .5*(abs(u(i,j,2))+sqrt((u(i,j,2).^2)+4*beta2));
-        lambda_y   = .5*(abs(u(i,j,3))+sqrt((u(i,j,3).^2)+4*beta2));
-        lambda_max = max(lambda_x,lambda_y);
-        dtconv     = min(dx,dy)./lambda_max;
-        dtvisc     = dx*dy./(4*(rmu/rho));
-        dt(i,j)    = cfl*min(dtconv,dtvisc);
-        dtmin      = min(dt(i,j), dtmin);
-    end
-end
-
+% just found out this makes it faster woop woop
+I = 2:imax-1;   J = 2:jmax-1;
+uc = u(I,J,2);
+vc = u(I,J,3);
+beta2    = max(uc.^2 + vc.^2, rkappa*vel2ref);
+lambda_x = 0.5*(abs(uc) + sqrt(uc.^2 + 4*beta2));
+lambda_y = 0.5*(abs(vc) + sqrt(vc.^2 + 4*beta2));
+dtconv   = min(dx,dy) ./ max(lambda_x, lambda_y);
+dtvisc   = dx*dy / (4*(rmu/rho)); 
+dt(I,J)  = cfl * min(dtconv, dtvisc);
+dtmin    = min(min(dt(I,J)));
 
 end
 %************************************************************************
@@ -1117,41 +1114,34 @@ global u uold artviscx artviscy dt s
 % !************ADD CODING HERE FOR INTRO CFD STUDENTS************ */
 % !************************************************************** */
 
-for j = 2:jmax-1
-    for i = 2:imax-1
-        %local
-        uvel = uold(i,j,2);
-        vvel = uold(i,j,3);
-        uvel2 = uvel^2 + vvel^2;
-        beta2 = max(uvel2, rkappa*vel2ref);
+I  = 2:imax-1;   Ie = 3:imax;   Iw = 1:imax-2;
+J  = 2:jmax-1;   Jn = 3:jmax;   Js = 1:jmax-2;
 
-        %first
-        dpdx = (uold(i+1,j,1) - uold(i-1,j,1)) / (2*dx);
-        dpdy = (uold(i,j+1,1) - uold(i,j-1,1)) / (2*dy);
-        dudx = (uold(i+1,j,2) - uold(i-1,j,2)) / (2*dx);
-        dudy = (uold(i,j+1,2) - uold(i,j-1,2)) / (2*dy);
-        dvdx = (uold(i+1,j,3) - uold(i-1,j,3)) / (2*dx);
-        dvdy = (uold(i,j+1,3) - uold(i,j-1,3)) / (2*dy);
+p  = uold(:,:,1);
+uu = uold(:,:,2);
+vv = uold(:,:,3);
+uc = uu(I,J);
+vc = vv(I,J);
+beta2 = max(uc.^2 + vc.^2, rkappa*vel2ref);
 
-        %second
-        d2udx2 = (uold(i+1,j,2) - 2*uold(i,j,2) + uold(i-1,j,2)) / dx^2;
-        d2udy2 = (uold(i,j+1,2) - 2*uold(i,j,2) + uold(i,j-1,2)) / dy^2;
-        d2vdx2 = (uold(i+1,j,3) - 2*uold(i,j,3) + uold(i-1,j,3)) / dx^2;
-        d2vdy2 = (uold(i,j+1,3) - 2*uold(i,j,3) + uold(i,j-1,3)) / dy^2;
+dpdx = (p(Ie,J)  - p(Iw,J))  / (2*dx);
+dpdy = (p(I,Jn)  - p(I,Js))  / (2*dy);
+dudx = (uu(Ie,J) - uu(Iw,J)) / (2*dx);
+dudy = (uu(I,Jn) - uu(I,Js)) / (2*dy);
+dvdx = (vv(Ie,J) - vv(Iw,J)) / (2*dx);
+dvdy = (vv(I,Jn) - vv(I,Js)) / (2*dy);
 
-        %updates
-        S = artviscx(i,j) + artviscy(i,j);
+d2udx2 = (uu(Ie,J) - 2*uc + uu(Iw,J)) / dx^2;
+d2udy2 = (uu(I,Jn) - 2*uc + uu(I,Js)) / dy^2;
+d2vdx2 = (vv(Ie,J) - 2*vc + vv(Iw,J)) / dx^2;
+d2vdy2 = (vv(I,Jn) - 2*vc + vv(I,Js)) / dy^2;
 
-        u(i,j,1) = uold(i,j,1) - beta2*dt(i,j) * ( rho*dudx + rho*dvdy - S - s(i,j,1) );
+S    = artviscx(I,J) + artviscy(I,J);
+dtij = dt(I,J);
 
-        u(i,j,2) = uold(i,j,2) - dt(i,j)*rhoinv * ( rho*uvel*dudx + rho*vvel*dudy ...
-                   + dpdx - rmu*(d2udx2 + d2udy2) - s(i,j,2) );
-
-        u(i,j,3) = uold(i,j,3) - dt(i,j)*rhoinv * ( rho*uvel*dvdx + rho*vvel*dvdy ...
-                   + dpdy - rmu*(d2vdx2 + d2vdy2) - s(i,j,3) );
-    end
-end
-
+u(I,J,1) = p(I,J) - beta2.*dtij.*( rho*dudx + rho*dvdy - S - s(I,J,1) );
+u(I,J,2) = uc - dtij*rhoinv.*( rho*uc.*dudx + rho*vc.*dudy + dpdx - rmu*(d2udx2 + d2udy2) - s(I,J,2) );
+u(I,J,3) = vc - dtij*rhoinv.*( rho*uc.*dvdx + rho*vc.*dvdy + dpdy - rmu*(d2vdx2 + d2vdy2) - s(I,J,3) );
 
 
 end
@@ -1212,16 +1202,19 @@ global u s artviscx artviscy fp1
 % !************ADD CODING HERE FOR INTRO CFD STUDENTS************ */
 % !************************************************************** */
  
-% refresh artificial viscosity from the current u
+%da preamble
+if n > 100 && mod(n,10) ~= 0
+    conv = 1;
+    return
+end
+
 Compute_Artificial_Viscosity();
 
-%set da shi
 I  = 2:imax-1;   Ie = 3:imax;   Iw = 1:imax-2;
 J  = 2:jmax-1;   Jn = 3:jmax;   Js = 1:jmax-2;
 uvel = u(I,J,2);
 vvel = u(I,J,3);
 
-%first
 dpdx = (u(Ie,J,1) - u(Iw,J,1)) / (2*dx);
 dpdy = (u(I,Jn,1) - u(I,Js,1)) / (2*dy);
 dudx = (u(Ie,J,2) - u(Iw,J,2)) / (2*dx);
@@ -1229,48 +1222,22 @@ dudy = (u(I,Jn,2) - u(I,Js,2)) / (2*dy);
 dvdx = (u(Ie,J,3) - u(Iw,J,3)) / (2*dx);
 dvdy = (u(I,Jn,3) - u(I,Js,3)) / (2*dy);
 
-%second
 d2udx2 = (u(Ie,J,2) - 2*uvel + u(Iw,J,2)) / dx^2;
 d2udy2 = (u(I,Jn,2) - 2*uvel + u(I,Js,2)) / dy^2;
 d2vdx2 = (u(Ie,J,3) - 2*vvel + u(Iw,J,3)) / dx^2;
 d2vdy2 = (u(I,Jn,3) - 2*vvel + u(I,Js,3)) / dy^2;
 
-%steady
 S  = artviscx(I,J) + artviscy(I,J);
 r1 = rho*dudx + rho*dvdy - S - s(I,J,1);
 r2 = rho*uvel.*dudx + rho*vvel.*dudy + dpdx - rmu*(d2udx2 + d2udy2) - s(I,J,2);
 r3 = rho*uvel.*dvdx + rho*vvel.*dvdy + dpdy - rmu*(d2vdx2 + d2vdy2) - s(I,J,3);
 
-
-
-%TEST
-global ummsArray
-
-if n == 20000
-
-    % Exact MMS velocities
-    um = ummsArray(:,:,2);
-    vm = ummsArray(:,:,3);
-
-    dudx_mms = (um(Ie,J) - um(Iw,J)) / (2*dx);
-    dvdy_mms = (vm(I,Jn) - vm(I,Js)) / (2*dy);
-
-    r1_mms = rho*dudx_mms + rho*dvdy_mms - s(I,J,1);
-
-    fprintf('\n');
-    fprintf('MMS continuity diagnostics:\n');
-    fprintf('L2 = %e\n',sqrt(mean(r1_mms(:).^2)));
-    fprintf('Linf = %e\n',max(abs(r1_mms(:))));
-    fprintf('\n');
-
-end
-
-%L2 norms
-nint = numel(r1);
+nint   = numel(r1);
 rawres = zeros(neq,1);
 rawres(1) = sqrt(sum(r1(:).^2)/nint);
 rawres(2) = sqrt(sum(r2(:).^2)/nint);
 rawres(3) = sqrt(sum(r3(:).^2)/nint);
+
 
 if n == 1
     resinit = rawres;
@@ -1278,25 +1245,13 @@ elseif n <= 100
     resinit = max(resinit, rawres);
 end
 
-%relative residuals to plot
 res  = rawres ./ max(resinit, fsmall);
-conv = max(res(2:3));
-if n==20000
-    fprintf('Raw continuity = %e\n',rawres(1));
-    fprintf('Raw xmom       = %e\n',rawres(2));
-    fprintf('Raw ymom       = %e\n',rawres(3));
-end
-
-
-
+conv = max(res(2:3));         
 
 if ( (mod(n,10)==0)||(n==ninit) )
     fprintf(fp1, '%d %e %e %e %e\n',n, rtime, res(1), res(2), res(3) );
     fprintf('%d   %e   %e   %e   %e   %e\n',n, rtime, dtmin, res(1), res(2), res(3) );
-    % maybe a need to format this better
 end
-
-% write header for iterative residuals every 200 iterations
 if ( (mod(n,200)==0)||(n==ninit) )
     fprintf('Iter. Time (s)   dt (s)      Continuity    x-Momentum    y-Momentum\n');
 end
