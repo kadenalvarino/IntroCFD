@@ -1,7 +1,7 @@
 function [PrsMatrix, uvelMatrix, vvelMatrix] = cavity_solver(~)
 tic   %begin timer function
 %--- Variables for file handling ---
-%--- All files are globally accessible ---
+%--- All files are globally accessible --
 
 global fp1 % For output of iterative residual history
 global fp2 % For output of field data (solution)
